@@ -1,3 +1,4 @@
+
 {
   "name": "white-gold-leads-api",
   "version": "0.1.0",
@@ -6,7 +7,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
