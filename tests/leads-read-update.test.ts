@@ -50,24 +50,31 @@ function makeRequest(url: string, method = "GET", body?: unknown) {
 }
 
 function makeQuery(data: unknown, count = 1) {
-  const query: Record<string, any> = {};
+  const query = {
+    select: vi.fn(),
+    eq: vi.fn(),
+    order: vi.fn(),
+    range: vi.fn(),
+    single: vi.fn(),
+    maybeSingle: vi.fn(),
+  };
 
-  query.select = vi.fn().mockReturnValue(query);
-  query.eq = vi.fn().mockReturnValue(query);
-  query.order = vi.fn().mockReturnValue(query);
+  query.select.mockReturnValue(query);
+  query.eq.mockReturnValue(query);
+  query.order.mockReturnValue(query);
 
-  query.range = vi.fn().mockResolvedValue({
+  query.range.mockResolvedValue({
     data: [data],
     error: null,
     count,
   });
 
-  query.single = vi.fn().mockResolvedValue({
+  query.single.mockResolvedValue({
     data,
     error: null,
   });
 
-  query.maybeSingle = vi.fn().mockResolvedValue({
+  query.maybeSingle.mockResolvedValue({
     data,
     error: null,
   });
