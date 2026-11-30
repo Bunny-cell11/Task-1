@@ -53,7 +53,6 @@ export async function GET(
     }
 
     return NextResponse.json({ lead: data });
-
   } catch (error) {
     console.error("Get lead error:", error);
 
@@ -65,7 +64,7 @@ export async function GET(
 }
 
 // PATCH /api/leads/:id
-// Update lead status and/or append a note
+// Atomically update lead status and/or append a note
 export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
@@ -116,97 +115,48 @@ export async function PATCH(
 
     const { status, note } = validation.data;
 
-    // 5. Retrieve existing lead
-    const { data: existingLead, error: fetchError } = await supabase
-      .from("leads")
-      .select("id, status")
-      .eq("id", id)
-      .maybeSingle();
+    // 5. Perform status update and note insertion in one transaction
+    const { error: updateError } = await supabase.rpc(
+      "update_lead_with_note",
+      {
+        p_lead_id: id,
+        p_status: status ?? null,
+        p_note: note ?? null,
+      }
+    );
 
-    if (fetchError) {
-      console.error("Fetch lead error:", fetchError);
+    if (updateError) {
+      console.error("Atomic lead update error:", updateError);
+
+      if (updateError.code === "P0002") {
+        return NextResponse.json(
+          { error: "Lead not found." },
+          { status: 404 }
+        );
+      }
+
+      if (updateError.code === "23514") {
+        return NextResponse.json(
+          { error: updateError.message },
+          { status: 409 }
+        );
+      }
 
       return NextResponse.json(
-        { error: "Unable to retrieve lead." },
+        { error: "Unable to update lead." },
         { status: 500 }
       );
     }
 
-    if (!existingLead) {
-      return NextResponse.json(
-        { error: "Lead not found." },
-        { status: 404 }
-      );
-    }
-
-    // 6. Define allowed status transitions
-    const allowedTransitions: Record<string, string[]> = {
-      new: ["contacted"],
-      contacted: ["qualified", "closed_won", "closed_lost"],
-      qualified: ["contacted", "closed_won", "closed_lost"],
-      closed_won: [],
-      closed_lost: [],
-    };
-
-    // 7. Check status transition
-    if (
-      status &&
-      status !== existingLead.status &&
-      !allowedTransitions[existingLead.status]?.includes(status)
-    ) {
-      return NextResponse.json(
-        {
-          error: `Cannot change status from ${existingLead.status} to ${status}.`,
-        },
-        { status: 409 }
-      );
-    }
-
-    // 8. Update status if requested
-    if (status && status !== existingLead.status) {
-      const { error: updateError } = await supabase
-        .from("leads")
-        .update({ status })
-        .eq("id", id);
-
-      if (updateError) {
-        console.error("Update lead error:", updateError);
-
-        return NextResponse.json(
-          { error: "Unable to update lead status." },
-          { status: 500 }
-        );
-      }
-    }
-
-    // 9. Append a new note
-    if (note) {
-      const { error: noteError } = await supabase
-        .from("lead_notes")
-        .insert({
-          lead_id: id,
-          note,
-        });
-
-      if (noteError) {
-        console.error("Add note error:", noteError);
-
-        return NextResponse.json(
-          { error: "Unable to add note." },
-          { status: 500 }
-        );
-      }
-    }
-
-    // 10. Fetch updated lead
-    const { data: updatedLead, error: finalError } = await supabase
+    // 6. Fetch the updated lead with its notes
+    const { data: updatedLead, error: fetchError } = await supabase
       .from("leads")
       .select("*, lead_notes(*)")
       .eq("id", id)
       .single();
 
-    if (finalError) {
-      console.error("Fetch updated lead error:", finalError);
+    if (fetchError) {
+      console.error("Fetch updated lead error:", fetchError);
 
       return NextResponse.json(
         { error: "Unable to retrieve updated lead." },
@@ -218,7 +168,6 @@ export async function PATCH(
       message: "Lead updated successfully.",
       lead: updatedLead,
     });
-
   } catch (error) {
     console.error("Patch lead error:", error);
 
