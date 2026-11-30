@@ -55,12 +55,19 @@ function makeQuery(data: unknown, count = 1) {
   query.select = vi.fn().mockReturnValue(query);
   query.eq = vi.fn().mockReturnValue(query);
   query.order = vi.fn().mockReturnValue(query);
+
   query.range = vi.fn().mockResolvedValue({
     data: [data],
     error: null,
     count,
   });
+
   query.single = vi.fn().mockResolvedValue({
+    data,
+    error: null,
+  });
+
+  query.maybeSingle = vi.fn().mockResolvedValue({
     data,
     error: null,
   });
@@ -104,7 +111,7 @@ describe("GET and PATCH lead endpoints", () => {
     const result = await response.json();
 
     expect(response.status).toBe(200);
-    expect(result.id).toBe(leadId);
+    expect(result.lead.id).toBe(leadId);
   });
 
   it("updates a lead and adds a note", async () => {
@@ -126,6 +133,7 @@ describe("GET and PATCH lead endpoints", () => {
     const result = await response.json();
 
     expect(response.status).toBe(200);
+
     expect(mockRpc).toHaveBeenCalledWith(
       "update_lead_with_note",
       {
@@ -134,6 +142,8 @@ describe("GET and PATCH lead endpoints", () => {
         p_note: "Called lead",
       }
     );
-    expect(result.id).toBe(leadId);
+
+    expect(result.lead.id).toBe(leadId);
+    expect(result.message).toBe("Lead updated successfully.");
   });
 });
