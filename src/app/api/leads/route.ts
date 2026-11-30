@@ -2,12 +2,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import { isAuthorized } from "@/lib/auth";
-import { createLeadSchema } from "@/lib/validation";
+import {
+  createLeadSchema,
+  leadSources,
+  leadStatuses,
+} from "@/lib/validation";
 
 // POST /api/leads
+// Create a new lead
 export async function POST(request: NextRequest) {
   try {
-    // 1. Authenticate the request
+    // 1. Authenticate request
     if (!isAuthorized(request)) {
       return NextResponse.json(
         { error: "Unauthorized. Invalid or missing API key." },
@@ -15,16 +20,25 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 2. Read the request body
-    const body = await request.json();
+    // 2. Parse request body
+    let body;
 
-    // 3. Validate the submitted data
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid JSON request body." },
+        { status: 400 }
+      );
+    }
+
+    // 3. Validate input
     const validation = createLeadSchema.safeParse(body);
 
     if (!validation.success) {
       return NextResponse.json(
         {
-          error: "Validation failed",
+          error: "Validation failed.",
           details: validation.error.issues,
         },
         { status: 400 }
@@ -33,7 +47,7 @@ export async function POST(request: NextRequest) {
 
     const leadData = validation.data;
 
-    // 4. Save the lead in Supabase
+    // 4. Insert lead into database
     const { data, error } = await supabase
       .from("leads")
       .insert({
@@ -43,7 +57,7 @@ export async function POST(request: NextRequest) {
       .select()
       .single();
 
-    // 5. Handle duplicate phone numbers
+    // 5. Handle duplicate phone number
     if (error?.code === "23505") {
       return NextResponse.json(
         { error: "A lead with this phone number already exists." },
@@ -51,9 +65,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 6. Handle other database errors
+    // 6. Handle database errors
     if (error) {
-      console.error("Database error:", error);
+      console.error("Create lead database error:", error);
 
       return NextResponse.json(
         { error: "Unable to create lead." },
@@ -61,10 +75,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 7. Return the created lead
+    // 7. Return created lead
     return NextResponse.json(
       {
-        message: "Lead created successfully",
+        message: "Lead created successfully.",
         lead: data,
       },
       { status: 201 }
@@ -74,18 +88,17 @@ export async function POST(request: NextRequest) {
     console.error("Create lead error:", error);
 
     return NextResponse.json(
-      { error: "Invalid request or internal server error." },
-      { status: 400 }
+      { error: "Internal server error." },
+      { status: 500 }
     );
   }
 }
 
-import { leadSources, leadStatuses } from "@/lib/validation";
-
 // GET /api/leads
+// Retrieve leads with filters and pagination
 export async function GET(request: NextRequest) {
   try {
-    // 1. Authenticate the request
+    // 1. Authenticate request
     if (!isAuthorized(request)) {
       return NextResponse.json(
         { error: "Unauthorized. Invalid or missing API key." },
@@ -99,19 +112,21 @@ export async function GET(request: NextRequest) {
     const status = searchParams.get("status");
     const source = searchParams.get("source");
 
-    const page = Number(searchParams.get("page") || 1);
-    const limit = Number(searchParams.get("limit") || 20);
+    const page = Number(searchParams.get("page") ?? "1");
+    const limit = Number(searchParams.get("limit") ?? "20");
 
     // 3. Validate pagination
     if (
-      !Number.isInteger(page) ||
-      !Number.isInteger(limit) ||
+      !Number.isSafeInteger(page) ||
+      !Number.isSafeInteger(limit) ||
       page < 1 ||
       limit < 1 ||
       limit > 100
     ) {
       return NextResponse.json(
-        { error: "Page must be positive and limit must be between 1 and 100." },
+        {
+          error: "Page must be positive and limit must be between 1 and 100.",
+        },
         { status: 400 }
       );
     }
@@ -141,7 +156,7 @@ export async function GET(request: NextRequest) {
     const from = (page - 1) * limit;
     const to = from + limit - 1;
 
-    // 6. Query Supabase
+    // 6. Build database query
     let query = supabase
       .from("leads")
       .select("*", { count: "exact" });
@@ -154,12 +169,13 @@ export async function GET(request: NextRequest) {
       query = query.eq("source", source);
     }
 
+    // 7. Execute query
     const { data, error, count } = await query
       .order("created_at", { ascending: false })
       .range(from, to);
 
     if (error) {
-      console.error("Fetch leads error:", error);
+      console.error("Fetch leads database error:", error);
 
       return NextResponse.json(
         { error: "Unable to retrieve leads." },
@@ -167,7 +183,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // 7. Return paginated results
+    // 8. Return paginated results
     return NextResponse.json({
       leads: data,
       pagination: {
